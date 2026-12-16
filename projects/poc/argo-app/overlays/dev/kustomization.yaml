@@ -34,4 +34,4 @@ patches:
 images:
   - name: vlimanu/argocd-app
     newName: vlimanu/argocd-app
-    newTag: sha-5e021b4
+    newTag: sha-68c183a
