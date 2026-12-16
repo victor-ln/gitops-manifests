@@ -15,6 +15,7 @@ labels:
     includeTemplates: true
 
 patches:
+  - path: deployment-otel.yaml
   - target:
       kind: Ingress
       name: argo-app
