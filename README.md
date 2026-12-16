@@ -12,17 +12,33 @@ nos clusters `poc-prod` e `poc-dev`.
 └── projects/poc/argo-app/
     ├── base/
     └── overlays/
-        ├── dev/   # cluster poc-dev, tag sha-<7>
-        └── prod/  # cluster poc-prod, tag vX.Y.Z
+        ├── dev/   # cluster poc-dev, tag X.Y.Z
+        └── prod/  # cluster poc-prod, tag X.Y.Z
 ```
 
 ## Quem mexe em quê
 
-- **`projects/poc/argo-app/overlays/dev`** — bump automático do CI em branch de
-  validação, usando tag `sha-<7>`.
-- **`projects/poc/argo-app/overlays/prod`** — bump automático da promoção para
-  produção, usando tag `vX.Y.Z`.
+- **`projects/poc/argo-app/overlays/dev`** — bump automático do CI do `argocd-app` a
+  cada versão nova publicada na `main`, com a tag `X.Y.Z`.
+- **`projects/poc/argo-app/overlays/prod`** — bump da promoção para produção, disparada
+  à mão no `argocd-app` com a versão `X.Y.Z`.
 - **`argocd/apps`** — App-of-Apps: duas `Application`, uma para cada cluster.
+
+## PRs de bump
+
+O CI do `argocd-app` abre os PRs de bump com o GitHub App `victor-ln-lab-ci`: o commit sai
+com o bot como autor e assinado pelo GitHub, o PR leva a label `ci-bump` e entra em
+auto-merge (squash). O workflow `validate-image-bump.yml` (check `Validar diff permitido`)
+valida todo PR para a `main`; nos PRs com `ci-bump`, exige que:
+
+- só mudem `projects/*/*/overlays/{dev,prod}/kustomization.yaml`;
+- toda linha alterada seja `newTag:`, com valor `X.Y.Z` (aceita `vX.Y.Z`) ou `sha-<7..40>`;
+- o overlay alterado renderize com `kubectl kustomize`.
+
+Se o autor do PR é a variável `BUMP_AUTHOR` (`victor-ln-lab-ci[bot]`), o guarda aprova o PR
+com o GitHub App `victor-ln-lab-approver` (`vars.APPROVER_APP_ID` e
+`secrets.APPROVER_PRIVATE_KEY`). O merge acontece pelo auto-merge quando a `main` exige
+aprovação e o check do guarda (ruleset do repositório).
 
 ## Como o ArgoCD consome
 

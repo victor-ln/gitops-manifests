@@ -3,19 +3,21 @@ name: Validate Image Bump
 on:
   pull_request:
     branches: [main]
+    types: [opened, synchronize, reopened, labeled]
 
 permissions:
   contents: read
-  pull-requests: write
 
 jobs:
   validate:
     name: Validar diff permitido
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           fetch-depth: 0
+          persist-credentials: false
 
       - name: PR comum
         if: ${{ !contains(github.event.pull_request.labels.*.name, 'ci-bump') }}
@@ -48,12 +50,17 @@ jobs:
           payload="$(git diff --unified=0 "$BASE_SHA" "$HEAD_SHA" -- $changed_files \
             | grep -E '^[+-]' | grep -Ev '^(---|\+\+\+)' || true)"
 
-          if ! printf '%s\n' "$payload" | grep -qE '^[+-][[:space:]]*newTag:'; then
+          if ! grep -qE '^[+-][[:space:]]*newTag:' <<< "$payload"; then
             echo "::error::O PR precisa alterar ao menos uma linha newTag."; exit 1
           fi
 
+          invalid="$(printf '%s\n' "$payload" | grep -Ev '^[+-][[:space:]]*newTag:' || true)"
+          if [ -n "$invalid" ]; then
+            echo "::error::Linhas alteradas nao permitidas:"; printf '%s\n' "$invalid"; exit 1
+          fi
+
           added="$(printf '%s\n' "$payload" | grep -E '^\+[[:space:]]*newTag:' || true)"
-          regex='^\+[[:space:]]*newTag:[[:space:]]*"?(v[0-9]+\.[0-9]+\.[0-9]+([-+][0-9A-Za-z.-]+)?|sha-[0-9a-f]{7,40})"?[[:space:]]*$'
+          regex='^\+[[:space:]]*newTag:[[:space:]]*"?(v?[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?|sha-[0-9a-f]{7,40})"?[[:space:]]*$'
           invalid="$(printf '%s\n' "$added" | grep -Ev "$regex" || true)"
           if [ -n "$invalid" ]; then
             echo "::error::Linhas alteradas nao permitidas:"; printf '%s\n' "$invalid"; exit 1
@@ -74,10 +81,21 @@ jobs:
             kubectl kustomize "$dir" > /dev/null
           done
 
+      - name: Gerar token do aprovador
+        id: approver
+        if: ${{ github.event.pull_request.user.login == vars.BUMP_AUTHOR && contains(github.event.pull_request.labels.*.name, 'ci-bump') }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc
+        with:
+          client-id: ${{ vars.APPROVER_APP_ID }}
+          private-key: ${{ secrets.APPROVER_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: ${{ github.event.repository.name }}
+          permission-pull-requests: write
+
       - name: Auto-aprovar PR de bump
         if: ${{ github.event.pull_request.user.login == vars.BUMP_AUTHOR && contains(github.event.pull_request.labels.*.name, 'ci-bump') }}
         env:
-          GH_TOKEN: ${{ secrets.BUMP_APPROVER_TOKEN }}
+          GH_TOKEN: ${{ steps.approver.outputs.token }}
           PR_URL: ${{ github.event.pull_request.html_url }}
         run: |
           gh pr review "$PR_URL" --approve --body "Aprovado automaticamente: PR altera somente newTag de overlays."
