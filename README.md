@@ -8,12 +8,18 @@ nos clusters `poc-prod` e `poc-dev`.
 .
 ├── argocd/apps/
 │   ├── poc-argo-app-dev.yaml
-│   └── poc-argo-app-prod.yaml
-└── projects/poc/argo-app/
-    ├── base/
-    └── overlays/
-        ├── dev/   # cluster poc-dev, tag X.Y.Z
-        └── prod/  # cluster poc-prod, tag X.Y.Z
+│   ├── poc-argo-app-prod.yaml
+│   └── poc-podinfo-dev.yaml
+└── projects/poc/
+    ├── argo-app/
+    │   ├── base/
+    │   └── overlays/
+    │       ├── dev/   # cluster poc-dev, tag X.Y.Z, OpenTelemetry ligado
+    │       └── prod/  # cluster poc-prod, tag X.Y.Z
+    └── podinfo/
+        ├── base/      # stefanprodan/podinfo, versão fixada
+        └── overlays/
+            └── dev/   # cluster poc-dev, tracing ligado
 ```
 
 ## Quem mexe em quê
@@ -22,7 +28,9 @@ nos clusters `poc-prod` e `poc-dev`.
   cada versão nova publicada na `main`, com a tag `X.Y.Z`.
 - **`projects/poc/argo-app/overlays/prod`** — bump da promoção para produção, disparada
   à mão no `argocd-app` com a versão `X.Y.Z`.
-- **`argocd/apps`** — App-of-Apps: duas `Application`, uma para cada cluster.
+- **`projects/poc/podinfo`** — o podinfo que o `argo-app` de dev chama; a versão muda à
+  mão no `images` da base.
+- **`argocd/apps`** — App-of-Apps: uma `Application` por app e cluster.
 
 ## PRs de bump
 
@@ -49,14 +57,35 @@ para `argocd/apps` e cria as Applications abaixo:
 | ---------------- | ------------ | ----------- |
 | `poc-argo-app-dev`  | `projects/poc/argo-app/overlays/dev`  | `poc` no cluster `poc-dev` |
 | `poc-argo-app-prod` | `projects/poc/argo-app/overlays/prod` | `poc` no cluster `poc-prod` |
+| `poc-podinfo-dev`   | `projects/poc/podinfo/overlays/dev`   | `poc` no cluster `poc-dev` |
 
-Os dois overlays usam `ExternalSecret` com o mesmo `ClusterSecretStore`
+Os dois overlays do `argo-app` usam `ExternalSecret` com o mesmo `ClusterSecretStore`
 `openbao-cluster-store`. No cluster `poc-dev`, esse store aponta para o OpenBao
-exposto pelo cluster `poc-prod`.
+exposto pelo cluster `poc-prod`. O podinfo não usa segredo.
+
+## Observabilidade no dev
+
+O coletor OpenTelemetry só existe no cluster `poc-dev` (namespace `observability`, ver
+`k8s-manifests/observability/`), então só os overlays `dev` mandam telemetria para ele, por
+OTLP/HTTP em `http://otel-collector.observability.svc.cluster.local:4318`. Um patch do
+Deployment (`deployment-otel.yaml`) em cada overlay `dev` define as variáveis:
+
+| App | Variáveis |
+| --- | --------- |
+| `argo-app` | `OTEL_SERVICE_NAME=argo-app`, endpoint, `OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf`, `OTEL_TRACES_SAMPLER=always_on`, `OTEL_SEMCONV_STABILITY_OPT_IN=http`, `PODINFO_URL=http://podinfo.poc.svc.cluster.local:9898` e `HIGH_CARDINALITY=false` |
+| `podinfo` | `OTEL_SERVICE_NAME=podinfo`, endpoint, protocolo, `OTEL_LOGS_EXPORTER=none` e `--level=debug` |
+
+Os logs das duas apps chegam ao Loki pelo stdout, que o coletor lê com `trace_id` e
+`span_id`; por isso o podinfo não exporta log por OTLP, e o `--level=debug` liga o log por
+requisição dele. `HIGH_CARDINALITY=true` liga, de propósito, o caminho bruto como rótulo de
+métrica no `argo-app`, para demonstrar explosão de cardinalidade. O overlay `prod` do
+`argo-app` não tem nenhuma dessas variáveis: lá a API sobe sem exportar e a rota
+`/items/{id}/enrich` responde sem chamar o podinfo.
 
 Validar localmente:
 
 ```sh
 kustomize build projects/poc/argo-app/overlays/dev
 kustomize build projects/poc/argo-app/overlays/prod
+kustomize build projects/poc/podinfo/overlays/dev
 ```
