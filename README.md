@@ -28,7 +28,7 @@ nos clusters `poc-prod` e `poc-dev`.
 
 O CI do `argocd-app` abre os PRs de bump com o GitHub App `victor-ln-lab-ci`: o commit sai
 com o bot como autor e assinado pelo GitHub, o PR leva a label `ci-bump` e entra em
-auto-merge (squash). O workflow `validate-image-bump.yml` (check `Validar diff permitido`)
+auto-merge (squash). O workflow `validate-image-bump.yml` (check `Validate allowed diff`)
 valida todo PR para a `main`; nos PRs com `ci-bump`, exige que:
 
 - só mudem `projects/*/*/overlays/{dev,prod}/kustomization.yaml`;
