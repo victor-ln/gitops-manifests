@@ -34,4 +34,4 @@ patches:
 images:
   - name: vlimanu/argocd-app
     newName: vlnunes/argo-app
-    newTag: sha-68c183a
+    newTag: 1.4.1
